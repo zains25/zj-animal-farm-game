@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Animal Farm — Rebellion Rally</title>
+<style>
+  :root{--bg:#f7f4ed;--card:#fff;--accent:#3b6b35;--accent2:#7ab87b;--muted:#5a5a5a}
+  body{font-family:Inter,system-ui,Segoe UI,Roboto,"Helvetica Neue",Arial;margin:0;background:linear-gradient(180deg,#f3f8f3, #f7f4ed);color:#222;display:flex;min-height:100vh;align-items:center;justify-content:center;padding:20px}
+  .wrap{width:980px;max-width:100%;display:grid;grid-template-columns:360px 1fr;gap:18px}
+  .card{background:var(--card);border-radius:12px;padding:16px;box-shadow:0 6px 20px rgba(30,30,30,0.08);border:1px solid rgba(15,15,15,0.03)}
+  h1{font-size:20px;margin:0 0 6px;color:var(--accent)}
+  .stats{display:flex;gap:10px;flex-wrap:wrap;margin:8px 0 12px}
+  .stat{flex:1;min-width:94px;background:linear-gradient(90deg,#fff,#f6fff6);padding:10px;border-radius:8px;text-align:center;border:1px solid rgba(0,0,0,0.04)}
+  .stat b{display:block;font-size:18px}
+  .actions{display:flex;flex-direction:column;gap:10px;margin-top:6px}
+  button{background:var(--accent);color:#fff;border:0;padding:10px 12px;border-radius:8px;font-weight:700;cursor:pointer;box-shadow:0 6px 12px rgba(50,90,50,0.08)}
+  button.secondary{background:var(--accent2);color:#063;box-shadow:none}
+  button.ghost{background:transparent;border:1px solid rgba(0,0,0,0.06);color:var(--muted);font-weight:600}
+  .log{height:240px;overflow:auto;padding:10px;border-radius:8px;background:#fcfff7;border:1px solid rgba(0,0,0,0.03)}
+  .map{height:460px;border-radius:8px;overflow:hidden;display:flex;flex-direction:column;gap:8px}
+  .map-top{display:flex;gap:8px;align-items:center}
+  .farm-tile{flex:1;min-height:96px;border-radius:8px;background:linear-gradient(180deg,#fff,#f3f3f3);display:flex;flex-direction:column;align-items:center;justify-content:center;border:1px dashed rgba(0,0,0,0.04)}
+  .grid{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;flex:1}
+  small{color:var(--muted)}
+  .controls{display:flex;gap:8px}
+  .topbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+  footer{font-size:13px;color:var(--muted);text-align:center;margin-top:8px}
+  .danger{color:#a12}
+  .good{color:#086}
+  input[type=range]{width:100%}
+  .savebtn{background:#2b6bff}
+  @media(max-width:880px){.wrap{grid-template-columns:1fr;}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="card">
+    <div class="topbar">
+      <div>
+        <h1>Animal Farm — Rebellion Rally</h1>
+        <small>Lead the rebellion. Balance food, supporters & morale.</small>
+      </div>
+      <div>
+        <button id="reset" class="ghost">Reset</button>
+      </div>
+    </div>
+
+    <div class="stats">
+      <div class="stat"><small>Food</small><b id="food">0</b><small id="food-rate">/turn</small></div>
+      <div class="stat"><small>Supporters</small><b id="supporters">0</b><small id="supporters-note">animals converted</small></div>
+      <div class="stat"><small>Morale</small><b id="morale">0</b><small id="morale-note">%</small></div>
+    </div>
+
+    <div class="actions">
+      <div class="controls">
+        <button id="sendPigeon">Send Pigeons (cost 8 food)</button>
+        <button id="holdMeeting" class="secondary">Hold Meeting (cost 5 food)</button>
+        <button id="buildWindmill" class="secondary">Build Windmill (cost 40 supporters)</button>
+      </div>
+      <div style="display:flex;gap:8px">
+        <button id="nextTurn">End Turn →</button>
+        <button id="save" class="savebtn">Save</button>
+      </div>
+    </div>
+
+    <h3 style="margin-top:14px;margin-bottom:6px">Event Log</h3>
+    <div class="log" id="log"></div>
+    <footer>Tip: Click actions then press <b>End Turn</b>. Progress auto-saves.</footer>
+  </div>
+
+  <div class="card map">
+    <div class="topbar">
+      <div>
+        <strong>Farm Map</strong><br><small>Click a tile to attempt conversion (cost 6 food)</small>
+      </div>
+      <div>
+        <small id="turnLabel">Turn 1</small>
+      </div>
+    </div>
+
+    <div class="grid" id="grid">
+      <!-- tiles created by JS -->
+    </div>
+
+    <div style="margin-top:8px">
+      <small>Difficulty: <span id="difficultyLabel">Normal</span></small>
+      <input id="difficulty" type="range" min="0" max="2" value="1">
+    </div>
+  </div>
+</div>
+
+<script>
+/* Game state and logic */
+const DEFAULT = {
+  food: 60,
+  supporters: 8,
+  morale: 55,
+  turn: 1,
+  tiles: Array.from({length:9}, (_,i)=>({id:i,owner: i===4 ? 'animals' : 'neutral'})), // center is farm
+  difficulty: 1
+};
+
+let state = load() || DEFAULT;
+
+const el = id => document.getElementById(id);
+const logEl = el('log');
+
+function save() {
+  localStorage.setItem('af_rebellion_v1', JSON.stringify(state));
+  addLog('Game saved.');
+}
+function load(){
+  try{
+    const s = JSON.parse(localStorage.getItem('af_rebellion_v1'));
+    if(s) return s;
+  }catch(e){}
+  return null;
+}
+function resetGame(){
+  if(!confirm('Reset game to defaults?')) return;
+  localStorage.removeItem('af_rebellion_v1');
+  state = JSON.parse(JSON.stringify(DEFAULT));
+  render();
+  addLog('Game reset.');
+}
+function addLog(txt, cls){
+  const p = document.createElement('div');
+  p.innerHTML = `<small>${new Date().toLocaleTimeString()}</small> — ${txt}`;
+  if(cls) p.className = cls;
+  logEl.prepend(p);
+}
+function clamp(v, a, b){ return Math.max(a, Math.min(b, v)); }
+
+function render(){
+  el('food').textContent = Math.round(state.food);
+  el('supporters').textContent = Math.round(state.supporters);
+  el('morale').textContent = Math.round(state.morale) + '%';
+  el('turnLabel').textContent = 'Turn ' + state.turn;
+  el('difficultyLabel').textContent = ['Easy','Normal','Hard'][state.difficulty];
+
+  // tiles
+  const grid = el('grid');
+  grid.innerHTML = '';
+  state.tiles.forEach(t=>{
+    const d = document.createElement('div');
+    d.className = 'farm-tile';
+    d.dataset.id = t.id;
+    d.style.cursor = t.owner==='animals' ? 'default' : 'pointer';
+    d.innerHTML = `<strong>${t.owner==='animals' ? 'Animals' : 'Neutral'}</strong><small style="display:block">${tileFlavor(t.id)}</small>`;
+    if(t.id===4) d.innerHTML = `<strong>Animal Farm</strong><small style="display:block">Home</small>`;
+    if(t.owner === 'animals') d.style.boxShadow = 'inset 0 0 0 3px rgba(58,107,53,0.06)';
+    grid.appendChild(d);
+    d.addEventListener('click', ()=>tryConvert(t.id));
+  });
+
+  // rate display
+  el('food-rate').textContent = `+${productionFood().toFixed(1)}/turn`;
+}
+
+function tileFlavor(i){
+  const names = ['Mill lane','South field','Woodedge','Pond','Farmyard','Hill','Barn','Old Orchard','Neighbor'];
+  return names[i] || 'Field';
+}
+
+/* Game calculations */
+function productionFood(){
+  // each supporter produces tiny food depending on morale
+  return (state.supporters * 0.6) * (0.5 + state.morale/200);
+}
+
+function endTurn(){
+  // produce food
+  const produced = productionFood();
+  state.food += produced;
+  addLog(`Turn ${state.turn}: produced ${produced.toFixed(1)} food.`);
+
+  // small morale drift
+  state.morale = clamp(state.morale + (Math.random()-0.45)*3, 0, 100);
+
+  // enemy/neighbor reaction based on difficulty
+  const threat = Math.random();
+  if(threat < 0.15 + 0.05*state.difficulty){
+    // a bad event
+    const loss = Math.round((4 + Math.random()*8) * (1 + state.difficulty*0.6));
+    state.food = clamp(state.food - loss, 0, 9999);
+    state.morale = clamp(state.morale - (4 + Math.random()*6), 0, 100);
+    addLog(`Bad event: foxes stole ${loss} food. Morale fell.`, 'danger');
+  } else if(threat > 0.85 - 0.03*state.difficulty){
+    const gain = Math.round(3 + Math.random()*8);
+    state.food += gain;
+    state.morale = clamp(state.morale + 4, 0, 100);
+    addLog(`Lucky harvest! Gained ${gain} food.`, 'good');
+  }
+
+  state.turn++;
+  render();
+  save();
+}
+
+function tryConvert(tileId){
+  const tile = state.tiles.find(t=>t.id===tileId);
+  if(!tile) return;
+  if(tile.owner === 'animals' || tile.id===4){
+    addLog('Tile already controlled or is the farm.');
+    return;
+  }
+  if(state.food < 6){
+    addLog('Not enough food to attempt conversion (cost 6).', 'danger');
+    return;
+  }
+  state.food -= 6;
+  // success chance depends on morale and supporters and difficulty
+  const base = 0.25 + (state.morale/200) + (state.supporters/200);
+  const difficultyMod = (1 - 0.12*state.difficulty);
+  const chance = clamp(base * difficultyMod, 0.05, 0.95);
+  if(Math.random() < chance){
+    tile.owner = 'animals';
+    state.supporters += 4 + Math.round(state.morale/20);
+    state.morale = clamp(state.morale + 6, 0, 100);
+    addLog(`Conversion success: tile ${tileId} joined the farm! +supporters.`, 'good');
+  } else {
+    state.morale = clamp(state.morale - 5, 0, 100);
+    addLog(`Conversion failed at tile ${tileId}. Morale drops.`, 'danger');
+  }
+  render();
+  save();
+}
+
+/* Actions */
+document.getElementById('sendPigeon').addEventListener('click', ()=>{
+  if(state.food < 8){ addLog('Not enough food (need 8).','danger'); return; }
+  state.food -= 8;
+  const gained = 2 + Math.round(Math.random() * (state.morale/30));
+  state.supporters += gained;
+  state.morale = clamp(state.morale + 3, 0, 100);
+  addLog(`Sent pigeons: gained ${gained} supporters.`);
+  render(); save();
+});
+document.getElementById('holdMeeting').addEventListener('click', ()=>{
+  if(state.food < 5){ addLog('Not enough food (need 5).','danger'); return; }
+  state.food -= 5;
+  const moraleGain = 6 + Math.round(Math.random()*6);
+  state.morale = clamp(state.morale + moraleGain, 0, 100);
+  addLog(`Meeting held: morale +${moraleGain}.`);
+  render(); save();
+});
+document.getElementById('buildWindmill').addEventListener('click', ()=>{
+  if(state.supporters < 40){ addLog('You need 40 supporters to start the windmill.','danger'); return; }
+  state.supporters -= 40;
+  // building succeeds with a morale-based chance and gives big food per turn
+  const chance = 0.4 + state.morale/200;
+  if(Math.random() < chance){
+    // permanent bonus: increase food production multiplier by boosting supporters temporarily
+    state.food += 24;
+    state.morale = clamp(state.morale + 8,0,100);
+    addLog('Windmill built successfully! The farm cheers. Food boost applied.', 'good');
+  } else {
+    state.morale = clamp(state.morale - 8,0,100);
+    addLog('Windmill failed or sabotaged. Morale suffers.', 'danger');
+  }
+  render(); save();
+});
+
+document.getElementById('nextTurn').addEventListener('click', endTurn);
+document.getElementById('save').addEventListener('click', save);
+document.getElementById('reset').addEventListener('click', resetGame);
+document.getElementById('difficulty').addEventListener('input', (e)=>{
+  state.difficulty = Number(e.target.value);
+  save(); render();
+});
+
+/* Initialize tiles & rendering */
+function initTiles(){
+  // Ensure tiles length is 9
+  if(!state.tiles || state.tiles.length !== 9){
+    state.tiles = Array.from({length:9}, (_,i)=>({id:i,owner: i===4 ? 'animals' : 'neutral'}));
+  }
+}
+initTiles();
+render();
+
+/* auto save and autosnap per turn */
+window.addEventListener('beforeunload', save);
+
+/* Fun small tutorial if new */
+if(!localStorage.getItem('af_rebellion_seen_tutorial')){
+  addLog('Welcome! Try "Send Pigeons" to recruit supporters, then "End Turn". Click a neutral tile to attempt conversion (cost 6 food).',);
+  localStorage.setItem('af_rebellion_seen_tutorial','1');
+}
+</script>
+</body>
+</html>
